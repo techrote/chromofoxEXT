@@ -9,8 +9,17 @@
   let nativePadding = null;
   let inserting = false;
   const readDraft = e => project(e, nativePadding);
-  window.addEventListener("input", () => {
-    if (!inserting) nativePadding = null;
+  window.addEventListener("input", event => {
+    if (!inserting) {
+      nativePadding = null;
+      // A trusted input outside our synchronous native edit is external.
+      // Do not continue across a concurrent user/IME mutation even if the
+      // resulting draft happens to match the expected prefix.
+      if (operation && event.isTrusted &&
+          (event.target === operation.editor || operation.editor.contains(event.target))) {
+        operation.cancelled = true;
+      }
+    }
   }, true);
   function status(message, transient = false) {
     clearTimeout(statusTimer);
@@ -161,7 +170,7 @@
       return;
     }
     event.preventDefault(); event.stopImmediatePropagation();
-    const op = {cancelled:false, editor:e, href:location.href, lastCaret:caret(e)};
+    const op = {cancelled:false, editor:e, href:location.href};
     operation = op;
     status("Starting bounded insertion. Esc cancels; do not type or change focus.");
     // Leave the paste handler before using an editing command (Firefox disallows nested commands).
@@ -170,7 +179,7 @@
       const adapter = {
         valid() {
           return !op.cancelled && !document.hidden && document.hasFocus() && e.isConnected &&
-            composer() === e && location.href === op.href && sameCaret(op.lastCaret, caret(e));
+            composer() === e && location.href === op.href && atEnd(e);
         },
         read() { return readDraft(e); },
         insert(chunk) {
@@ -179,19 +188,21 @@
           // The current end may be represented by a root-level DOM range
           // after a paragraph. Move into the same logical final line first.
           if (!prepareEndCaret(e)) return false;
-          op.lastCaret = caret(e);
           let ok;
           // Keep existing padding only during the native edit. Recompute
           // afterward from the actual native insertion caret.
           inserting = true;
           try { ok = document.execCommand("insertText", false, chunk); }
           finally { inserting = false; }
-          op.lastCaret = caret(e);
+          const insertionCaret = caret(e);
           nativePadding = null;
-          if (ok && chunk.endsWith("\n") && op.lastCaret && e.isContentEditable) {
-            nativePadding = terminalPadding(e, ...op.lastCaret);
+          if (ok && chunk.endsWith("\n") && insertionCaret && e.isContentEditable) {
+            nativePadding = terminalPadding(e, ...insertionCaret);
           }
-          return ok && !!op.lastCaret;
+          // A structured editor may replace the native text node in its
+          // transaction. After settling, valid() checks logical end and the
+          // core compares the whole expected draft; identity is not required.
+          return ok && !!insertionCaret;
         },
         settle() { return new Promise(resolve => setTimeout(resolve, DELAY_MS)); }
       };
