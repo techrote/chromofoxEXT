@@ -113,10 +113,10 @@ def run(engine):
                 assert val()=="prior:"+raw,{"redoCount":redo,"length":len(val()),"hash":sha(val())}
                 return {"undoCount":n,"redoCount":redo}
             def undo_after_cancel():
-                native("textarea","prior:");raw="x"*250000;arm_paste(raw)
+                native("textarea","prior:");raw="x"*249994;arm_paste(raw)
                 wait(lambda:len(val())>6,5);b.key("escape");time.sleep(.4)
                 partial=val()
-                assert 6<len(partial)<250006
+                assert 6<len(partial)<250000
                 for n in range(12):
                     native_key(b,engine,"z");time.sleep(.12)
                     if val()=="prior:":break

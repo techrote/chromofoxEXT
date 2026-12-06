@@ -16,8 +16,9 @@ def main(engine,group):
         f.write_text(HTML.replace('<button id="other">Other</button>', '<button id="other">Other</button>'+form)
           +'<script>document.getElementById("sendform").addEventListener("submit",e=>{e.preventDefault();fixture.submits++});</script>',encoding="utf-8")
         browser=getattr(pw,engine).launch(headless=False)
-        page=browser.new_page()
-        page.add_init_script(INIT)
+        context=browser.new_context()
+        page=context.new_page()
+        page.add_init_script(INIT+"\nwindow.__auditProject = e => IBPCore.project(e);")
         page.route("http://**/*",lambda r:r.abort())
         page.route("https://**/*",lambda r:r.abort())
         def model():return page.evaluate("pmFixture.snapshot()")
@@ -82,7 +83,7 @@ def main(engine,group):
             record("replacement-root-with-same-id",replace_target)
             def hidden_tab():
                 reset();paste();busy()
-                other=page.context.new_page()
+                other=context.new_page()
                 try:
                     other.bring_to_front()
                     page.wait_for_function("!document.hasFocus()||document.hidden",timeout=5000)
@@ -190,8 +191,10 @@ def main(engine,group):
             # DOM representations. No application private state is used.
             def projection(markup,expected,reject=False):
                 got=page.evaluate("""html=>{const e=document.createElement('div');e.innerHTML=html;
-                  try{return {text:IBPCore.project(e)}}catch(err){return {error:String(err)}}}""",markup)
-                if reject:assert "error" in got,got
+                  if(typeof window.__auditProject!=='function')return {harnessError:'missing projector closure'};
+                  try{return {text:window.__auditProject(e)}}catch(err){return {error:String(err)}}}""",markup)
+                assert "harnessError" not in got,got
+                if reject:assert "error" in got and "ReferenceError" not in got["error"],got
                 else:assert got.get("text")==expected,got
             for label,markup,expected in [
                 ("paragraphs","<p>a</p><p><br></p><p>b</p>","a\n\nb"),
