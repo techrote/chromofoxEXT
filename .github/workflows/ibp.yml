@@ -5,6 +5,7 @@ on:
       - 'firefox/ibp/**'
       - 'chrome/ibp/**'
       - 'tests/ibp.test.cjs'
+      - 'tests/ibp_browser.py'
       - '.github/workflows/ibp.yml'
   push:
     branches:
@@ -25,3 +26,18 @@ jobs:
       - run: node --check firefox/ibp/core.js
       - run: node --check firefox/ibp/content.js
       - run: node --test tests/ibp.test.cjs
+  browser-fixture:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.57.0
+      - run: sudo apt-get update && sudo apt-get install -y xclip xvfb xauth
+      - run: python -m playwright install --with-deps ${{ matrix.browser }}
+      - run: xvfb-run -a python tests/ibp_browser.py ${{ matrix.browser }}

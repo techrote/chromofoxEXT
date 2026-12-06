@@ -23,15 +23,15 @@ const IBPCore = (function createCore() {
   }
   // Only the explicit browser newline normalization contract is permitted.
   // Verification compares the complete editor projection before and after every chunk.
-  async function deliver(raw, adapter, {bound = BOUND, progress = () => {}} = {}) {
+  async function deliver(raw, adapter, {bound = BOUND, initial = "", progress = () => {}} = {}) {
     const text = normalize(raw);
-    if (!text || text.length > MAX_DRAFT || text.includes("\0"))
+    if (typeof initial !== "string" || !text || initial.length + text.length > MAX_DRAFT || text.includes("\0"))
       return {ok: false, verified: 0, total: text.length, reason: "unsupported-length-or-NUL"};
     const chunks = segment(text, bound);
-    let expected = "", count = 0;
-    const result = (ok, reason) => ({ok, reason, verified: expected.length, total: text.length, chunksVerified: count, chunksTotal: chunks.length});
+    let expected = initial, count = 0;
+    const result = (ok, reason) => ({ok, reason, verified: expected.length - initial.length, total: text.length, chunksVerified: count, chunksTotal: chunks.length});
     try {
-      if (!adapter.valid() || adapter.read() !== "") return result(false, "empty-focused-draft-required");
+      if (!adapter.valid() || adapter.read() !== initial) return result(false, "initial-draft-changed");
       for (const chunk of chunks) {
         if (!adapter.valid() || adapter.read() !== expected) return result(false, "editor-changed");
         if (!adapter.insert(chunk)) return result(false, "insertion-not-confirmed");
@@ -41,7 +41,7 @@ const IBPCore = (function createCore() {
         if (adapter.read() !== next) return result(false, "text-mismatch");
         expected = next;
         count++;
-        progress({verified: expected.length, total: text.length, chunksVerified: count, chunksTotal: chunks.length});
+        progress({verified: expected.length - initial.length, total: text.length, chunksVerified: count, chunksTotal: chunks.length});
       }
       return result(true, "complete");
     } catch {
@@ -68,8 +68,19 @@ const IBPCore = (function createCore() {
     }
     if (root.tagName === "TEXTAREA") return normalize(root.value);
     const children = [...root.childNodes];
-    if (children.length && children.every(n => n.nodeType === 1 && ["P", "DIV"].includes(n.tagName))) {
-      return normalize(children.map(line).join("\n"));
+    const isBlock = n => n.nodeType === 1 && ["P", "DIV"].includes(n.tagName);
+    // Engines may use a leading run of inline nodes followed by DIV/P blocks.
+    // Represent each consecutive inline run and each simple block as one line group.
+    if (children.some(isBlock)) {
+      const groups = [];
+      let run = [];
+      const flush = () => { if (run.length) { groups.push(run.map(inline).join("")); run = []; } };
+      for (const child of children) {
+        if (isBlock(child)) { flush(); groups.push(line(child)); }
+        else run.push(child);
+      }
+      flush();
+      return normalize(groups.join("\n"));
     }
     return normalize(line(root));
   }

@@ -42,3 +42,18 @@ test("partial verified prefix remains honest",async()=>{
 test("reject NUL and local size ceiling without writes",async()=>{
  for(const input of ["x\0y","x".repeat(250001)]) { const m=mock("pass");const r=await core.deliver(input,m.adapter);assert.equal(r.ok,false);assert.equal(m.calls,0);}
 });
+
+test("append to existing draft verifies the payload, not original text",async()=>{
+ let value="initial\n", n=0;
+ const r=await core.deliver("x".repeat(25000),{valid:()=>true,read:()=>value,insert(s){value+=s;n++;return true},settle:async()=>{}},{initial:value});
+ assert.equal(r.ok,true);assert.equal(r.verified,25000);assert.equal(n,3);
+ assert.equal(value,"initial\n"+"x".repeat(25000));
+});
+test("aggregate ceiling includes original draft",async()=>{
+ const m=mock("pass");const r=await core.deliver("x".repeat(250000),m.adapter,{initial:"a"});
+ assert.equal(r.ok,false);assert.equal(m.calls,0);
+});
+test("stale initial draft never mutates",async()=>{
+ const m=mock("nonempty");const r=await core.deliver("x".repeat(25000),m.adapter,{initial:"different"});
+ assert.equal(r.ok,false);assert.equal(m.calls,0);assert.equal(r.verified,0);
+});

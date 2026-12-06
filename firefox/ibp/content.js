@@ -35,8 +35,27 @@
     return [s.anchorNode, s.anchorOffset];
   }
   function sameCaret(a, b) { return a && b && a[0] === b[0] && a[1] === b[1]; }
+  function atEnd(e) {
+    const c = caret(e);
+    if (!c) return false;
+    if (e.tagName === "TEXTAREA") return c[1] === e.value.length;
+    // Accept an end caret before a trailing placeholder BR; reject a suffix
+    // containing any actual text or unsupported elements. Be conservative on
+    // boundaries with multiple empty trailing paragraphs.
+    const s = document.getSelection(), r = document.createRange();
+    r.setStart(c[0], c[1]); r.setEnd(e, e.childNodes.length);
+    if (r.toString() !== "") return false;
+    const frag = r.cloneContents();
+    if (frag.querySelectorAll("p,div").length > 1 ||
+        frag.querySelectorAll("br").length > 1) return false;
+    // Compare against an independently obtained end range to reject middle
+    // positions where zero-width or empty structures make text offsets ambiguous.
+    const end = document.createRange(); end.selectNodeContents(e); end.collapse(false);
+    return r.compareBoundaryPoints(Range.END_TO_END, end) === 0 &&
+      s.rangeCount === 1;
+  }
   function eligible(e) {
-    try { return !!e && project(e) === "" && !!caret(e); } catch { return false; }
+    try { return !!e && atEnd(e) && project(e).length < MAX_DRAFT; } catch { return false; }
   }
   function cancel() {
     if (operation) operation.cancelled = true;
@@ -51,7 +70,11 @@
     if (!event.isTrusted) return;
     if (operation) {
       operation.cancelled = true;
-      if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); }
+      // In particular, do not let Enter submit a partially inserted draft.
+      // Scope suppression to the active composer, not unrelated page UI.
+      if (composer() === operation.editor) {
+        event.preventDefault(); event.stopImmediatePropagation();
+      }
       return;
     }
     if (event.key === "Escape" && armed) {
@@ -63,10 +86,13 @@
       if (!e) return;
       event.preventDefault(); event.stopImmediatePropagation();
       cancel();
-      if (!eligible(e)) { status("Start with an empty focused composer.", true); return; }
-      armed = {editor:e, href:location.href, timer:setTimeout(cancel, ARM_MS)};
+      if (!eligible(e)) { status("Focus the end of a supported draft (no selection).", true); return; }
+      armed = {editor:e, href:location.href, initial:project(e), caret:caret(e), timer:setTimeout(cancel, ARM_MS)};
       status("Armed for 15 seconds. Press Ctrl+V; Esc cancels.");
+      return;
     }
+    if (armed && !["Control","Alt","Shift","Meta"].includes(event.key) &&
+        !(event.ctrlKey && event.code === "KeyV" && !event.altKey && !event.metaKey)) cancel();
   }, true);
   window.addEventListener("blur", cancel, true);
   window.addEventListener("pointerdown", e => { if (e.isTrusted) cancel(); }, true);
@@ -82,12 +108,13 @@
     const raw = event.clipboardData?.getData("text/plain");
     // Leave ordinary short pastes and non-text content entirely alone.
     if (e !== target.editor || target.href !== location.href || !eligible(e) ||
+        project(e) !== target.initial || !sameCaret(target.caret, caret(e)) ||
         typeof raw !== "string" || raw.length <= BOUND || event.clipboardData.files.length) {
       status("IBP not applied; ordinary paste.", true);
       return;
     }
     // Reject unsupported payloads before beginning; the clipboard remains intact.
-    if (normalize(raw).length > MAX_DRAFT || raw.includes("\0")) {
+    if (target.initial.length + normalize(raw).length > MAX_DRAFT || raw.includes("\0")) {
       event.preventDefault(); event.stopImmediatePropagation();
       status("Unsupported payload (250,000-code-unit local ceiling or NUL). Clipboard unchanged.", true);
       return;
@@ -115,7 +142,7 @@
         settle() { return new Promise(resolve => setTimeout(resolve, DELAY_MS)); }
       };
       try {
-        const r = await deliver(raw, adapter, {progress(p) {
+        const r = await deliver(raw, adapter, {initial:target.initial, progress(p) {
           status(p.verified.toLocaleString() + " / " + p.total.toLocaleString() + " code units (" + p.chunksVerified + "/" + p.chunksTotal + "). Esc cancels.");
         }});
         if (r.ok) status("Verified " + r.total.toLocaleString() + " code units in " + ((performance.now()-started)/1000).toFixed(2) + " s. Inspect and submit manually.", true);
