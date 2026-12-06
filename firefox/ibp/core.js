@@ -50,7 +50,18 @@ const IBPCore = (function createCore() {
   }
   // Project only simple plain-text editable trees. Fail closed on unfamiliar markup.
   // Browser-generated empty paragraphs represent one empty line; paragraphs join with LF.
-  function project(root) {
+  function terminalPadding(root, node, offset) {
+    if (node?.nodeType !== 1 || !root.contains(node) ||
+        !Number.isInteger(offset) || offset !== node.childNodes.length - 1) return null;
+    const candidate = node.childNodes[offset];
+    if (candidate?.tagName !== "BR" || candidate.previousSibling?.tagName !== "BR" ||
+        candidate.classList.contains("ProseMirror-trailingBreak")) return null;
+    for (let current = node; current !== root; current = current.parentNode) {
+      if (!current.parentNode || current.nextSibling) return null;
+    }
+    return candidate;
+  }
+  function project(root, padding = null) {
     function inline(node) {
       if (node.nodeType === 3) return node.nodeValue;
       if (node.nodeType !== 1) throw Error("Unexpected node");
@@ -63,7 +74,7 @@ const IBPCore = (function createCore() {
       const children = [...node.childNodes];
       if (children.length === 1 && children[0].tagName === "BR") return "";
       if (children.at(-1)?.tagName === "BR" &&
-          children.at(-1).classList.contains("ProseMirror-trailingBreak")) children.pop();
+          (children.at(-1) === padding || children.at(-1).classList.contains("ProseMirror-trailingBreak"))) children.pop();
       return children.map(inline).join("");
     }
     if (root.tagName === "TEXTAREA") return normalize(root.value);
@@ -84,6 +95,6 @@ const IBPCore = (function createCore() {
     }
     return normalize(line(root));
   }
-  return Object.freeze({BOUND, MAX_DRAFT, normalize, segment, deliver, project});
+  return Object.freeze({BOUND, MAX_DRAFT, normalize, segment, deliver, project, terminalPadding});
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = IBPCore;

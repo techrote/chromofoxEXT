@@ -21,7 +21,7 @@ Element.prototype.attachShadow = function(init) {
   new MutationObserver(()=>{window.__ibpStatus=result.textContent;}).observe(result,{subtree:true,childList:true,characterData:true});
  }
  return result;
-};""" + "\n" + CORE + "\n" + CONTENT + "\nwindow.__project = e => IBPCore.project(e);"
+};""" + "\n" + CORE + "\n" + CONTENT + "\nwindow.__project = e => {const s=getSelection();return IBPCore.project(e,IBPCore.terminalPadding(e,s.anchorNode,s.anchorOffset));};"
 HTML = """<!doctype html><meta charset=utf-8>
 <style>#prompt-textarea{white-space:pre-wrap; min-height:100px; width:800px; border:1px solid gray;}</style>
 <div id="prompt-textarea" contenteditable="true"><p><br></p></div>
@@ -107,6 +107,16 @@ def run(engine, executable=None):
             assert s["attachments"]==0 and s["pastes"]==0 and s["submits"]==0 and s["inputEvents"]>0,s
             assert e.evaluate("e=>window.__project(e)")==initial+text, "full draft differs"
             assert clipboard()==text, "system clipboard changed"
+            # Independent native text witness: select the entire editor, not
+            # the production projector's reconstructed text. Record exact
+            # native serialization for terminal-newline cases.
+            if text.endswith("\n"):
+                e.evaluate("""e=>{const r=document.createRange();r.selectNodeContents(e);
+                    const s=getSelection();s.removeAllRanges();s.addRange(r);}""")
+                page.keyboard.press("Control+c")
+                observed=clipboard()
+                expected=initial+text
+                assert observed==expected, ("native clipboard round-trip mismatch",len(observed),len(expected),repr(observed[-24:]),repr(expected[-24:]))
         # Baseline fixture threshold and unarmed paste.
         reset();paste("A"*9999,False)
         assert state()["pastes"]==1 and state()["attachments"]==0
@@ -125,6 +135,8 @@ def run(engine, executable=None):
           ("structured-trailing-empty","k"*25000,"prior\n",False,False,True),
           ("exact-250000","m"*250000,"",False),
           ("chunk-boundary-newline","t"*9998+"\n"+"u"*9998+"\n"+"v"*10000+"\n","",False),
+          ("double-terminal-newline","x"*25000+"\n\n","",False),
+          ("triple-terminal-newline","y"*25000+"\n\n\n","",False),
         ]
         results=[]
         for name,text,initial,plain,*extra in cases:

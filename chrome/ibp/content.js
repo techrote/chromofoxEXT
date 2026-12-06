@@ -1,9 +1,17 @@
 "use strict";
 (function contentMain() {
   "use strict";
-  const {BOUND, MAX_DRAFT, normalize, deliver, project} = IBPCore;
+  const {BOUND, MAX_DRAFT, normalize, deliver, project, terminalPadding} = IBPCore;
   const DELAY_MS = 100, ARM_MS = 15000;
   let armed = null, operation = null, statusNode = null, statusTimer = 0;
+  // Track a single native terminal padding node, by identity. This is not a
+  // general rule for arbitrary authored BRs. Clear on external edit.
+  let nativePadding = null;
+  let inserting = false;
+  const readDraft = e => project(e, nativePadding);
+  window.addEventListener("input", () => {
+    if (!inserting) nativePadding = null;
+  }, true);
   function status(message, transient = false) {
     clearTimeout(statusTimer);
     if (!statusNode || !statusNode.isConnected) {
@@ -38,7 +46,7 @@
   function placeholder(n) {
     return n && n.nodeType === 1 && n.tagName === "BR" &&
       !n.nextSibling && (n.classList.contains("ProseMirror-trailingBreak") ||
-      n.parentNode.childNodes.length === 1);
+      n.parentNode.childNodes.length === 1 || n === nativePadding);
   }
   function atEnd(e) {
     const c = caret(e);
@@ -81,7 +89,7 @@
     return atEnd(e);
   }
   function eligible(e) {
-    try { return !!e && atEnd(e) && project(e).length < MAX_DRAFT; } catch { return false; }
+    try { return !!e && atEnd(e) && readDraft(e).length < MAX_DRAFT; } catch { return false; }
   }
   function cancel() {
     if (operation) operation.cancelled = true;
@@ -113,7 +121,7 @@
       event.preventDefault(); event.stopImmediatePropagation();
       cancel();
       if (!eligible(e)) { status("Focus the end of a supported draft (no selection).", true); return; }
-      armed = {editor:e, href:location.href, initial:project(e), caret:caret(e), timer:setTimeout(cancel, ARM_MS)};
+      armed = {editor:e, href:location.href, initial:readDraft(e), caret:caret(e), timer:setTimeout(cancel, ARM_MS)};
       status("Armed for 15 seconds. Press Ctrl+V; Esc cancels.");
       return;
     }
@@ -141,7 +149,7 @@
     // An explicitly armed long paste must fail closed if the target changed.
     // Do not unexpectedly hand the long payload back to the attachment path.
     if (e !== target.editor || target.href !== location.href || !eligible(e) ||
-        project(e) !== target.initial || !sameCaret(target.caret, caret(e))) {
+        readDraft(e) !== target.initial || !sameCaret(target.caret, caret(e))) {
       event.preventDefault(); event.stopImmediatePropagation();
       status("Stopped: armed draft or caret changed. Clipboard unchanged.", true);
       return;
@@ -164,7 +172,7 @@
           return !op.cancelled && !document.hidden && document.hasFocus() && e.isConnected &&
             composer() === e && location.href === op.href && sameCaret(op.lastCaret, caret(e));
         },
-        read() { return project(e); },
+        read() { return readDraft(e); },
         insert(chunk) {
           // Standards-based editor surface; no synthetic paste events, private editor API or clipboard writes.
           // execCommand is deprecated; this adapter is experimental until real-browser qualification.
@@ -172,8 +180,17 @@
           // after a paragraph. Move into the same logical final line first.
           if (!prepareEndCaret(e)) return false;
           op.lastCaret = caret(e);
-          const ok = document.execCommand("insertText", false, chunk);
+          let ok;
+          // Keep existing padding only during the native edit. Recompute
+          // afterward from the actual native insertion caret.
+          inserting = true;
+          try { ok = document.execCommand("insertText", false, chunk); }
+          finally { inserting = false; }
           op.lastCaret = caret(e);
+          nativePadding = null;
+          if (ok && chunk.endsWith("\n") && op.lastCaret && e.isContentEditable) {
+            nativePadding = terminalPadding(e, ...op.lastCaret);
+          }
           return ok && !!op.lastCaret;
         },
         settle() { return new Promise(resolve => setTimeout(resolve, DELAY_MS)); }

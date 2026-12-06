@@ -57,3 +57,20 @@ test("stale initial draft never mutates",async()=>{
  const m=mock("nonempty");const r=await core.deliver("x".repeat(25000),m.adapter,{initial:"different"});
  assert.equal(r.ok,false);assert.equal(m.calls,0);assert.equal(r.verified,0);
 });
+
+test("terminal padding recognition requires the exact native end caret",()=>{
+ const cls={contains:()=>false};
+ const root={nodeType:1,tagName:"DIV",childNodes:[],contains(n){return n===this||n===p}};
+ const p={nodeType:1,tagName:"P",parentNode:root,childNodes:[],nextSibling:null};
+ const text={nodeType:3,nodeValue:"hello",parentNode:p};
+ const first={nodeType:1,tagName:"BR",classList:cls,parentNode:p,previousSibling:text};
+ const pad={nodeType:1,tagName:"BR",classList:cls,parentNode:p,previousSibling:first};
+ root.childNodes=[p];p.childNodes=[text,first,pad];
+ assert.equal(core.terminalPadding(root,p,2),pad);
+ assert.equal(core.terminalPadding(root,p,1),null);
+ assert.equal(core.terminalPadding(root,p,3),null);
+ assert.equal(core.project(root),"hello\n\n");
+ assert.equal(core.project(root,pad),"hello\n");
+ p.nextSibling={nodeType:1};
+ assert.equal(core.terminalPadding(root,p,2),null);
+});
