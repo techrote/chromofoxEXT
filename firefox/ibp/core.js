@@ -1,0 +1,78 @@
+"use strict";
+// Shared, dependency-free IBP implementation.
+const IBPCore = (function createCore() {
+  "use strict";
+  const BOUND = 9999;
+  const MAX_DRAFT = 250000;
+  const normalize = s => s.replace(/\r\n?/g, "\n");
+  const high = x => x >= 0xd800 && x <= 0xdbff;
+  const low = x => x >= 0xdc00 && x <= 0xdfff;
+  function segment(text, bound = BOUND) {
+    if (typeof text !== "string" || !Number.isInteger(bound) || bound < 2 || bound > BOUND)
+      throw new TypeError("Invalid text or chunk bound");
+    const chunks = [];
+    for (let start = 0; start < text.length;) {
+      let end = Math.min(start + bound, text.length);
+      if (end < text.length &&
+          ((high(text.charCodeAt(end - 1)) && low(text.charCodeAt(end))) ||
+           (text[end - 1] === "\r" && text[end] === "\n"))) end--;
+      chunks.push(text.slice(start, end));
+      start = end;
+    }
+    return chunks;
+  }
+  // Only the explicit browser newline normalization contract is permitted.
+  // Verification compares the complete editor projection before and after every chunk.
+  async function deliver(raw, adapter, {bound = BOUND, progress = () => {}} = {}) {
+    const text = normalize(raw);
+    if (!text || text.length > MAX_DRAFT || text.includes("\0"))
+      return {ok: false, verified: 0, total: text.length, reason: "unsupported-length-or-NUL"};
+    const chunks = segment(text, bound);
+    let expected = "", count = 0;
+    const result = (ok, reason) => ({ok, reason, verified: expected.length, total: text.length, chunksVerified: count, chunksTotal: chunks.length});
+    try {
+      if (!adapter.valid() || adapter.read() !== "") return result(false, "empty-focused-draft-required");
+      for (const chunk of chunks) {
+        if (!adapter.valid() || adapter.read() !== expected) return result(false, "editor-changed");
+        if (!adapter.insert(chunk)) return result(false, "insertion-not-confirmed");
+        await adapter.settle();
+        if (!adapter.valid()) return result(false, "cancelled-or-focus-lost");
+        const next = expected + chunk;
+        if (adapter.read() !== next) return result(false, "text-mismatch");
+        expected = next;
+        count++;
+        progress({verified: expected.length, total: text.length, chunksVerified: count, chunksTotal: chunks.length});
+      }
+      return result(true, "complete");
+    } catch {
+      return result(false, "editor-error");
+    }
+  }
+  // Project only simple plain-text editable trees. Fail closed on unfamiliar markup.
+  // Browser-generated empty paragraphs represent one empty line; paragraphs join with LF.
+  function project(root) {
+    function inline(node) {
+      if (node.nodeType === 3) return node.nodeValue;
+      if (node.nodeType !== 1) throw Error("Unexpected node");
+      if (node.tagName === "BR") return "\n";
+      if (node.tagName === "SPAN" && node.getAttribute("contenteditable") !== "false")
+        return [...node.childNodes].map(inline).join("");
+      throw Error("Unsupported inline element");
+    }
+    function line(node) {
+      const children = [...node.childNodes];
+      if (children.length === 1 && children[0].tagName === "BR") return "";
+      if (children.at(-1)?.tagName === "BR" &&
+          children.at(-1).classList.contains("ProseMirror-trailingBreak")) children.pop();
+      return children.map(inline).join("");
+    }
+    if (root.tagName === "TEXTAREA") return normalize(root.value);
+    const children = [...root.childNodes];
+    if (children.length && children.every(n => n.nodeType === 1 && ["P", "DIV"].includes(n.tagName))) {
+      return normalize(children.map(line).join("\n"));
+    }
+    return normalize(line(root));
+  }
+  return Object.freeze({BOUND, MAX_DRAFT, normalize, segment, deliver, project});
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = IBPCore;

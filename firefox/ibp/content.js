@@ -1,0 +1,130 @@
+"use strict";
+(function contentMain() {
+  "use strict";
+  const {BOUND, MAX_DRAFT, normalize, deliver, project} = IBPCore;
+  const DELAY_MS = 100, ARM_MS = 15000;
+  let armed = null, operation = null, statusNode = null, statusTimer = 0;
+  function status(message, transient = false) {
+    clearTimeout(statusTimer);
+    if (!statusNode || !statusNode.isConnected) {
+      const host = document.createElement("div");
+      host.setAttribute("data-chromofox-ibp-status", "");
+      Object.assign(host.style, {position:"fixed", bottom:"18px", left:"18px", zIndex:"2147483647", pointerEvents:"none"});
+      const shadow = host.attachShadow({mode:"closed"});
+      statusNode = document.createElement("div");
+      statusNode.setAttribute("role", "status");
+      statusNode.setAttribute("aria-live", "polite");
+      Object.assign(statusNode.style, {background:"#202124", color:"#fff", padding:"10px 14px", font:"14px system-ui", borderRadius:"8px", boxShadow:"0 2px 8px #0005", maxWidth:"420px"});
+      shadow.append(statusNode);
+      document.documentElement.append(host);
+    }
+    statusNode.textContent = "IBP: " + message;
+    statusNode.hidden = false;
+    if (transient) statusTimer = setTimeout(() => { if (statusNode) statusNode.hidden = true; }, 8000);
+  }
+  function composer() {
+    const e = document.querySelector("#prompt-textarea");
+    if (!e || document.activeElement !== e || !(e.tagName === "TEXTAREA" || e.isContentEditable)) return null;
+    return e;
+  }
+  function caret(e) {
+    if (e.tagName === "TEXTAREA")
+      return e.selectionStart === e.selectionEnd ? [e, e.selectionStart] : null;
+    const s = document.getSelection();
+    if (!s || !s.isCollapsed || !s.anchorNode || !e.contains(s.anchorNode)) return null;
+    return [s.anchorNode, s.anchorOffset];
+  }
+  function sameCaret(a, b) { return a && b && a[0] === b[0] && a[1] === b[1]; }
+  function eligible(e) {
+    try { return !!e && project(e) === "" && !!caret(e); } catch { return false; }
+  }
+  function cancel() {
+    if (operation) operation.cancelled = true;
+    if (armed) {
+      clearTimeout(armed.timer);
+      armed = null;
+      if (!operation) status("Disarmed.", true);
+    }
+  }
+  // Explicit two-step gesture. Ordinary Ctrl+V and Ctrl+Shift+V are untouched.
+  window.addEventListener("keydown", event => {
+    if (!event.isTrusted) return;
+    if (operation) {
+      operation.cancelled = true;
+      if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); }
+      return;
+    }
+    if (event.key === "Escape" && armed) {
+      cancel(); event.preventDefault(); event.stopImmediatePropagation(); return;
+    }
+    if (event.ctrlKey && event.altKey && !event.shiftKey && !event.metaKey &&
+        event.code === "KeyV" && !event.repeat && !event.getModifierState("AltGraph")) {
+      const e = composer();
+      if (!e) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      cancel();
+      if (!eligible(e)) { status("Start with an empty focused composer.", true); return; }
+      armed = {editor:e, href:location.href, timer:setTimeout(cancel, ARM_MS)};
+      status("Armed for 15 seconds. Press Ctrl+V; Esc cancels.");
+    }
+  }, true);
+  window.addEventListener("blur", cancel, true);
+  window.addEventListener("pointerdown", e => { if (e.isTrusted) cancel(); }, true);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) cancel(); });
+  window.addEventListener("paste", event => {
+    if (!event.isTrusted) return;
+    if (operation) { event.preventDefault(); event.stopImmediatePropagation(); operation.cancelled = true; return; }
+    if (!armed) return;
+    const target = armed;
+    clearTimeout(target.timer);
+    armed = null;
+    const e = composer();
+    const raw = event.clipboardData?.getData("text/plain");
+    // Leave ordinary short pastes and non-text content entirely alone.
+    if (e !== target.editor || target.href !== location.href || !eligible(e) ||
+        typeof raw !== "string" || raw.length <= BOUND || event.clipboardData.files.length) {
+      status("IBP not applied; ordinary paste.", true);
+      return;
+    }
+    // Reject unsupported payloads before beginning; the clipboard remains intact.
+    if (normalize(raw).length > MAX_DRAFT || raw.includes("\0")) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      status("Unsupported payload (250,000-code-unit local ceiling or NUL). Clipboard unchanged.", true);
+      return;
+    }
+    event.preventDefault(); event.stopImmediatePropagation();
+    const op = {cancelled:false, editor:e, href:location.href, lastCaret:caret(e)};
+    operation = op;
+    status("Starting bounded insertion. Esc cancels; do not type or change focus.");
+    // Leave the paste handler before using an editing command (Firefox disallows nested commands).
+    setTimeout(async () => {
+      const started = performance.now();
+      const adapter = {
+        valid() {
+          return !op.cancelled && !document.hidden && document.hasFocus() && e.isConnected &&
+            composer() === e && location.href === op.href && sameCaret(op.lastCaret, caret(e));
+        },
+        read() { return project(e); },
+        insert(chunk) {
+          // Standards-based editor surface; no synthetic paste events, private editor API or clipboard writes.
+          // execCommand is deprecated; this adapter is experimental until real-browser qualification.
+          const ok = document.execCommand("insertText", false, chunk);
+          op.lastCaret = caret(e);
+          return ok && !!op.lastCaret;
+        },
+        settle() { return new Promise(resolve => setTimeout(resolve, DELAY_MS)); }
+      };
+      try {
+        const r = await deliver(raw, adapter, {progress(p) {
+          status(p.verified.toLocaleString() + " / " + p.total.toLocaleString() + " code units (" + p.chunksVerified + "/" + p.chunksTotal + "). Esc cancels.");
+        }});
+        if (r.ok) status("Verified " + r.total.toLocaleString() + " code units in " + ((performance.now()-started)/1000).toFixed(2) + " s. Inspect and submit manually.", true);
+        else status("Stopped: " + r.reason + ". " + r.verified.toLocaleString() + " code units verified; draft may contain a partial insertion. Clipboard unchanged. Inspect before continuing.");
+      } catch {
+        status("Stopped: unexpected editor error. Inspect draft; clipboard unchanged.");
+      } finally {
+        operation = null;
+      }
+    }, 0);
+  }, true);
+})();
