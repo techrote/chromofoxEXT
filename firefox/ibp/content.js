@@ -1,7 +1,7 @@
 "use strict";
 (function contentMain() {
   "use strict";
-  const {BOUND, MAX_DRAFT, normalize, deliver, project, terminalPadding} = IBPCore;
+  const {BOUND, MAX_DRAFT, normalize, deliver, project, terminalPadding, editorSeparator} = IBPCore;
   const DELAY_MS = 100, ARM_MS = 15000;
   let armed = null, operation = null, statusNode = null, statusTimer = 0;
   // Track a single native terminal padding node, by identity. This is not a
@@ -57,6 +57,10 @@
       !n.nextSibling && (n.classList.contains("ProseMirror-trailingBreak") ||
       n.parentNode.childNodes.length === 1 || n === nativePadding);
   }
+  function trailingDecoration(e, n) {
+    return placeholder(n) ||
+      (editorSeparator(e, n) && placeholder(n.nextSibling));
+  }
   function atEnd(e) {
     const c = caret(e);
     if (!c) return false;
@@ -67,10 +71,10 @@
     if (node.nodeType === 3) {
       if (offset !== node.length) return false;
     } else if (node.nodeType === 1) {
-      if (offset !== node.childNodes.length && !placeholder(node.childNodes[offset])) return false;
+      if (offset !== node.childNodes.length && !trailingDecoration(e, node.childNodes[offset])) return false;
     } else return false;
     while (node !== e) {
-      if (node.nextSibling && !placeholder(node.nextSibling)) return false;
+      if (node.nextSibling && !trailingDecoration(e, node.nextSibling)) return false;
       node = node.parentNode;
       if (!node) return false;
     }
@@ -89,8 +93,10 @@
     if (c[0] !== e && c[0] !== block) return true;
     if (block === e && !placeholder(e.lastChild)) return true;
     const r = document.createRange();
-    if (placeholder(block.lastChild)) r.setStartBefore(block.lastChild);
-    else r.setStart(block, block.childNodes.length);
+    if (placeholder(block.lastChild)) {
+      const preceding = block.lastChild.previousSibling;
+      r.setStartBefore(editorSeparator(e, preceding) ? preceding : block.lastChild);
+    } else r.setStart(block, block.childNodes.length);
     r.collapse(true);
     const s = document.getSelection();
     s.removeAllRanges();
@@ -176,8 +182,10 @@
     // Leave the paste handler before using an editing command (Firefox disallows nested commands).
     setTimeout(async () => {
       const started = performance.now();
-      // Use an explicit native line-break edit only in Gecko structured
-      // editors. No Enter key event, no application command or private API.
+      // Gecko/ProseMirror discarded isolated insertLineBreak edits in the
+      // independent model fixture. Try a native paragraph edit instead.
+      // This emits no keyboard event or application command; live compatibility
+      // and submission safety remain unqualified until tested.
       const lineSafe = e.isContentEditable && e.classList.contains("ProseMirror") &&
         /Firefox\//.test(navigator.userAgent);
       const adapter = {
@@ -198,7 +206,7 @@
           inserting = true;
           try {
             ok = lineSafe && chunk === "\n"
-              ? document.execCommand("insertLineBreak", false, null)
+              ? document.execCommand("insertParagraph", false, null)
               : document.execCommand("insertText", false, chunk);
           }
           finally { inserting = false; }

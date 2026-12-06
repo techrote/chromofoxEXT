@@ -88,3 +88,17 @@ test("reject overlong isolated-line plan before any editor mutation",async()=>{
  const r=await core.deliver("\n".repeat(257),{valid:()=>true,read:()=>"",insert(){called++;return true},settle:async()=>{}},{lineSafe:true});
  assert.equal(r.ok,false);assert.equal(r.verified,0);assert.equal(called,0);
 });
+
+test("only exact empty ProseMirror separator decorations are excluded",()=>{
+ const attrs={alt:""};
+ const node={nodeType:1,tagName:"IMG",className:"ProseMirror-separator",
+  childNodes:[],nextSibling:{tagName:"BR"},getAttribute:k=>attrs[k]??null,
+  hasAttribute:k=>Object.hasOwn(attrs,k)};
+ const root={classList:{contains:k=>k==="ProseMirror"}};
+ assert.equal(core.editorSeparator(root,node),true);
+ attrs.src="image.png";assert.equal(core.editorSeparator(root,node),false);
+ delete attrs.src;node.className="ProseMirror-separator other";
+ assert.equal(core.editorSeparator(root,node),false);
+ node.className="ProseMirror-separator";node.nextSibling=null;
+ assert.equal(core.editorSeparator(root,node),false);
+});

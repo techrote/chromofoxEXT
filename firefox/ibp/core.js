@@ -80,11 +80,23 @@ const IBPCore = (function createCore() {
     }
     return candidate;
   }
+  // ProseMirror inserts non-content IMG separators between inline leaves
+  // and line breaks. Match only the exact empty decoration, never arbitrary
+  // images or authored inline content.
+  function editorSeparator(root, node) {
+    return !!root.classList?.contains("ProseMirror") &&
+      node?.nodeType === 1 && node.tagName === "IMG" &&
+      node.className === "ProseMirror-separator" &&
+      node.getAttribute("alt") === "" &&
+      !node.hasAttribute("src") && !node.hasAttribute("srcset") &&
+      node.childNodes.length === 0 && node.nextSibling?.tagName === "BR";
+  }
   function project(root, padding = null) {
     function inline(node) {
       if (node.nodeType === 3) return node.nodeValue;
       if (node.nodeType !== 1) throw Error("Unexpected node");
       if (node.tagName === "BR") return "\n";
+      if (editorSeparator(root, node)) return "";
       if (node.tagName === "SPAN" && node.getAttribute("contenteditable") !== "false")
         return [...node.childNodes].map(inline).join("");
       throw Error("Unsupported inline element");
@@ -114,6 +126,6 @@ const IBPCore = (function createCore() {
     }
     return normalize(line(root));
   }
-  return Object.freeze({BOUND, MAX_DRAFT, normalize, segment, lineSafeSegment, deliver, project, terminalPadding});
+  return Object.freeze({BOUND, MAX_DRAFT, normalize, segment, lineSafeSegment, deliver, project, terminalPadding, editorSeparator});
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = IBPCore;
