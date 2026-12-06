@@ -6,6 +6,8 @@ on:
       - 'chrome/ibp/**'
       - 'tests/ibp.test.cjs'
       - 'tests/ibp_browser.py'
+      - 'tests/ibp_pm.py'
+      - 'tests/pm-fixture/**'
       - '.github/workflows/ibp.yml'
   push:
     branches:
@@ -41,3 +43,24 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y xclip xvfb xauth
       - run: python -m playwright install --with-deps ${{ matrix.browser }}
       - run: xvfb-run -a python tests/ibp_browser.py ${{ matrix.browser }}
+  prosemirror-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm --prefix tests/pm-fixture install --ignore-scripts --no-audit --no-fund
+      - run: npm --prefix tests/pm-fixture run build
+      - run: python -m pip install playwright==1.57.0
+      - run: sudo apt-get update && sudo apt-get install -y xclip xvfb xauth
+      - run: python -m playwright install --with-deps ${{ matrix.browser }}
+      - run: xvfb-run -a python tests/ibp_pm.py ${{ matrix.browser }}

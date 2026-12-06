@@ -116,7 +116,31 @@ def run(engine, executable=None):
                 page.keyboard.press("Control+c")
                 observed=clipboard()
                 expected=initial+text
-                assert observed==expected, ("native clipboard round-trip mismatch",len(observed),len(expected),repr(observed[-24:]),repr(expected[-24:]))
+                if observed!=expected:
+                    # An independently generated paragraph document is the
+                    # native browser copy control. Do not use the IBP projector
+                    # or the inserted DOM to construct it. This is an attribution
+                    # witness, not an exemption from the raw-copy gate.
+                    e.evaluate("""(e,source)=>{
+                      const control=document.createElement('div');
+                      control.id='ibp-copy-control';control.contentEditable='true';
+                      control.style.cssText='white-space:pre-wrap;width:800px;min-height:100px';
+                      for(const line of source.split('\\n')){
+                        const p=document.createElement('p');
+                        if(line)p.textContent=line;else p.append(document.createElement('br'));
+                        control.append(p);
+                      }
+                      e.after(control);control.focus();
+                      const r=document.createRange();r.selectNodeContents(control);
+                      const s=getSelection();s.removeAllRanges();s.addRange(r);
+                    }""",expected)
+                    page.keyboard.press("Control+c")
+                    control=clipboard()
+                    page.locator("#ibp-copy-control").evaluate("e=>e.remove()")
+                    raise AssertionError(("native clipboard round-trip mismatch",len(observed),len(expected),
+                                          "independent paragraph control",len(control),
+                                          "controlMatchesObserved",control==observed,
+                                          "controlMatchesExpected",control==expected))
         # Baseline fixture threshold and unarmed paste.
         reset();paste("A"*9999,False)
         assert state()["pastes"]==1 and state()["attachments"]==0
