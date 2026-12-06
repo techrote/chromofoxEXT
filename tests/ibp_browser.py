@@ -54,18 +54,43 @@ def run(engine, executable=None):
         browser=getattr(pw,engine).launch(**launch)
         page=browser.new_page()
         page.add_init_script(INIT)
-        def reset(initial="", plain=False):
+        def reset(initial="", plain=False, inside=False, structured=False):
             page.goto(file.as_uri())
             e=page.locator("#prompt-textarea")
             if initial:
-                e.evaluate("(e,s)=>{e.replaceChildren(document.createTextNode(s));}",initial)
+                if structured:
+                    e.evaluate("""(e,s)=>{e.replaceChildren(...s.split('\\n').map(line=>{
+                        const p=document.createElement('p');
+                        if(line)p.textContent=line;
+                        else {const br=document.createElement('br');br.className='ProseMirror-trailingBreak';p.append(br)}
+                        return p;
+                    }));}""",initial)
+                else:
+                    e.evaluate("(e,s)=>{e.replaceChildren(document.createTextNode(s));}",initial)
             elif plain:
                 e.evaluate("e=>e.replaceChildren()")
             e.focus()
             page.evaluate("""()=>{let e=document.querySelector('#prompt-textarea');let r=document.createRange();r.selectNodeContents(e);r.collapse(false);let s=getSelection();s.removeAllRanges();s.addRange(r);}""")
+            if inside:
+                e.evaluate("""e=>{const r=document.createRange(),p=e.lastChild;
+                    r.selectNodeContents(p);r.collapse(!p.textContent);
+                    const s=getSelection();s.removeAllRanges();s.addRange(r);}""")
             return e
         def state():
-            return page.evaluate("()=>({...fixture,status:window.__ibpStatus})")
+            return page.evaluate("""()=>{
+              const e=document.querySelector('#prompt-textarea'),s=getSelection();
+              let projection=null,projectionError=null;
+              try {projection=window.__project(e)}catch(err){projectionError=String(err)}
+              // Only synthetic fixture data. Do not use this diagnostic on live chats.
+              return {...fixture,status:window.__ibpStatus,dom:{
+                children:[...e.childNodes].slice(0,8).map(n=>({tag:n.nodeName,length:n.textContent.length,
+                  first:n.firstChild?.nodeName,last:n.lastChild?.nodeName})),
+                textLength:e.textContent.length, projectedLength:projection?.length,
+                projectedHead:projection?.slice(0,24), projectedTail:projection?.slice(-24),
+                projectionError,caretNode:s?.anchorNode?.nodeName,caretOffset:s?.anchorOffset,
+                htmlHead:e.innerHTML.slice(0,120),htmlTail:e.innerHTML.slice(-120)
+              }};
+            }""")
         def arm():
             page.keyboard.press("Control+Alt+v")
             page.wait_for_function("window.__ibpStatus.includes('Armed')",timeout=5000)
@@ -73,8 +98,8 @@ def run(engine, executable=None):
             copy(text)
             if use_ibp: arm()
             page.keyboard.press("Control+v")
-        def complete(text, initial="",plain=False):
-            e=reset(initial,plain)
+        def complete(text, initial="",plain=False,inside=False,structured=False):
+            e=reset(initial,plain,inside,structured)
             paste(text)
             page.wait_for_function("window.__ibpStatus.includes('Verified ') || window.__ibpStatus.includes('Stopped:')",timeout=30000)
             s=state()
@@ -95,12 +120,17 @@ def run(engine, executable=None):
           ("unicode","👩‍💻é\t".encode().decode()*2400,"",False),
           ("multiline",("heading\n\n  code\tindent\n"*1250),"",False),
           ("mixed-root","first\n\n"+"z"*25000+"\nlast\n","",True),
+          ("inside-empty-paragraph","v"*25000,"",False,True),
+          ("structured-append","w"*25000,"prior\nlast",False,False,True),
+          ("structured-trailing-empty","k"*25000,"prior\n",False,False,True),
+          ("exact-250000","m"*250000,"",False),
+          ("chunk-boundary-newline","t"*9998+"\n"+"u"*9998+"\n"+"v"*10000+"\n","",False),
         ]
         results=[]
-        for name,text,initial,plain in cases:
+        for name,text,initial,plain,*extra in cases:
             started=time.monotonic()
             try:
-                complete(text,initial,plain)
+                complete(text,initial,plain,*extra)
                 results.append({"case":name,"status":"PASS","seconds":round(time.monotonic()-started,3)})
             except Exception as exc:
                 results.append({"case":name,"status":"FAIL","error":str(exc)[:400],"fixture":state()})

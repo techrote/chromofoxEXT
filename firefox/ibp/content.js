@@ -35,15 +35,17 @@
     return [s.anchorNode, s.anchorOffset];
   }
   function sameCaret(a, b) { return a && b && a[0] === b[0] && a[1] === b[1]; }
+  function placeholder(n) {
+    return n && n.nodeType === 1 && n.tagName === "BR" &&
+      !n.nextSibling && (n.classList.contains("ProseMirror-trailingBreak") ||
+      n.parentNode.childNodes.length === 1);
+  }
   function atEnd(e) {
     const c = caret(e);
     if (!c) return false;
     if (e.tagName === "TEXTAREA") return c[1] === e.value.length;
     // Walk the exact DOM boundary, not just Range.toString(): an empty
     // paragraph still represents a newline and must not be skipped.
-    const placeholder = n => n && n.nodeType === 1 && n.tagName === "BR" &&
-      !n.nextSibling && (n.classList.contains("ProseMirror-trailingBreak") ||
-      n.parentNode.childNodes.length === 1);
     let [node, offset] = c;
     if (node.nodeType === 3) {
       if (offset !== node.length) return false;
@@ -56,6 +58,27 @@
       if (!node) return false;
     }
     return true;
+  }
+  // A logical end caret after the last paragraph is not necessarily a
+  // native editing insertion point inside that paragraph (notably Gecko).
+  // Canonicalize only an already validated end position. No DOM content
+  // mutation, no deletion, and no reclassification of actual line breaks.
+  function prepareEndCaret(e) {
+    if (!atEnd(e)) return false;
+    if (e.tagName === "TEXTAREA") return true;
+    const c = caret(e);
+    let block = e.lastChild;
+    if (block?.nodeType !== 1 || !["P","DIV"].includes(block.tagName)) block = e;
+    if (c[0] !== e && c[0] !== block) return true;
+    if (block === e && !placeholder(e.lastChild)) return true;
+    const r = document.createRange();
+    if (placeholder(block.lastChild)) r.setStartBefore(block.lastChild);
+    else r.setStart(block, block.childNodes.length);
+    r.collapse(true);
+    const s = document.getSelection();
+    s.removeAllRanges();
+    s.addRange(r);
+    return atEnd(e);
   }
   function eligible(e) {
     try { return !!e && atEnd(e) && project(e).length < MAX_DRAFT; } catch { return false; }
@@ -100,6 +123,7 @@
   window.addEventListener("blur", cancel, true);
   window.addEventListener("pointerdown", e => { if (e.isTrusted) cancel(); }, true);
   document.addEventListener("visibilitychange", () => { if (document.hidden) cancel(); });
+  window.addEventListener("compositionstart", e => { if (e.isTrusted) cancel(); }, true);
   window.addEventListener("paste", event => {
     if (!event.isTrusted) return;
     if (operation) { event.preventDefault(); event.stopImmediatePropagation(); operation.cancelled = true; return; }
@@ -144,6 +168,10 @@
         insert(chunk) {
           // Standards-based editor surface; no synthetic paste events, private editor API or clipboard writes.
           // execCommand is deprecated; this adapter is experimental until real-browser qualification.
+          // The current end may be represented by a root-level DOM range
+          // after a paragraph. Move into the same logical final line first.
+          if (!prepareEndCaret(e)) return false;
+          op.lastCaret = caret(e);
           const ok = document.execCommand("insertText", false, chunk);
           op.lastCaret = caret(e);
           return ok && !!op.lastCaret;

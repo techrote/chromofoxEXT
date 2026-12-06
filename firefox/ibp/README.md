@@ -6,7 +6,7 @@ Issue: #13. **Draft/HOLD: not yet qualified against the live ChatGPT composer.**
 
 Firefox: download this branch, open about:debugging#/runtime/this-firefox, choose Load Temporary Add-on, and select firefox/ibp/manifest.json. Refresh ChatGPT. Chromium: open chrome://extensions, enable developer mode, and Load unpacked from chrome/ibp.
 
-1. Open a disposable chat with an composer (empty or with an existing draft; caret at the end) and focus it.
+1. Open a disposable chat with a composer (empty or with an existing draft; caret at the end) and focus it.
 2. Copy a synthetic long plain-text prompt normally. Press **Ctrl+Alt+V** to arm IBP, then Ctrl+V within 15 seconds. If the browser reserves the shortcut, the arm message will not appear: do not proceed expecting IBP.
 3. Wait for the verification result. Escape cancels; any further key, pointer press, focus loss or tab hide cancels. Do not type during insertion. Review the final draft before manually sending. Never use a real task as the initial qualification input.
 4. Normal pastes remain normal unless explicitly armed. Payloads at or below 9,999 UTF-16 code units and file pastes follow the existing browser path.
@@ -28,8 +28,12 @@ Run `node --test tests/ibp.test.cjs` from the repository root. CI also checks sy
 
 Owner boundary observations: 9,999 inline, 10,000 attached, 24,999 reversible, 25,000 not reversible. Reproduce with synthetic ASCII text on current Firefox first, then test 2, 3 and 6 ordinary consecutive bounded pastes before using this experimental feature. Compare complete drafts independently with a text editor; test 25k, 60k, 100k and optionally 250k with ASCII, Markdown, emoji and whitespace. Test attachment absence, undo, focus and cancellation, history and ordinary paste regression. Record platform/browser versions, lengths, times and pass/fail; do not submit synthetic stress-test prompts. Stop if a supported application limit is reached.
 
-Current disposition: segmentation and fake-editor qualification only; local browser fixture probe of insertText on paragraph markup is not a live application witness. Windows Firefox, Windows Clipboard History, live ChatGPT, extension install and Chromium runtime qualification are NOT RUN. Native fallback not implemented. No mainline merge requested.
+Current disposition: 0.2.0 offline Chromium fixture passed, Firefox failed 5/7 insertion cases at the initial structured paragraph, with 2/7 passing. See run 47613803115. Windows Firefox, Windows Clipboard History, live ChatGPT and installed-extension qualification are NOT RUN. Native fallback not implemented. No mainline merge requested.
 
 ## 0.2.0 fixture qualification
 
 The real-browser fixture suite runs against Chromium and Firefox on Linux/Xvfb with the OS clipboard and trusted Ctrl+V. It loads the exact browser scripts as page-init scripts, not as installed extensions, and simulates an attachment threshold locally. It checks original clipboard preservation, normal unarmed paste, append, Unicode, multiline structure, 25k/60k/100k delivery and Enter cancellation. These are offline fixture witnesses, not current ChatGPT, extension-isolation, or Windows clipboard-history witnesses. An observed mismatch is a failing gate, not an acceptable normalization. Browser fixture failures must be resolved before any readiness claim. Run `pip install playwright==1.57.0`, `playwright install chromium firefox`, install `xclip` and `xvfb`, then `xvfb-run -a python tests/ibp_browser.py chromium` (or firefox).
+
+## 0.2.1 corrective candidate
+
+Canonicalize a verified logical end caret into the final simple paragraph before native insertion, without changing DOM text or treating extra line breaks as acceptable. This addresses the hypothesis that Gecko inserts outside a placeholder paragraph when the selection is represented at the editor root boundary. Existing rejection of middle caret positions remains. Add composition cancellation and synthetic-only failure diagnostics (DOM shape, projection length, and small synthetic excerpts). Expanded offline tests include root versus interior caret, structured append, trailing empty paragraph, exact local ceiling, and chunk/newline boundary. Firefox correction is pending exact-head fixture results; no assertion of live service compatibility.
