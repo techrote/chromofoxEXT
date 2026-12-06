@@ -39,20 +39,23 @@
     const c = caret(e);
     if (!c) return false;
     if (e.tagName === "TEXTAREA") return c[1] === e.value.length;
-    // Accept an end caret before a trailing placeholder BR; reject a suffix
-    // containing any actual text or unsupported elements. Be conservative on
-    // boundaries with multiple empty trailing paragraphs.
-    const s = document.getSelection(), r = document.createRange();
-    r.setStart(c[0], c[1]); r.setEnd(e, e.childNodes.length);
-    if (r.toString() !== "") return false;
-    const frag = r.cloneContents();
-    if (frag.querySelectorAll("p,div").length > 1 ||
-        frag.querySelectorAll("br").length > 1) return false;
-    // Compare against an independently obtained end range to reject middle
-    // positions where zero-width or empty structures make text offsets ambiguous.
-    const end = document.createRange(); end.selectNodeContents(e); end.collapse(false);
-    return r.compareBoundaryPoints(Range.END_TO_END, end) === 0 &&
-      s.rangeCount === 1;
+    // Walk the exact DOM boundary, not just Range.toString(): an empty
+    // paragraph still represents a newline and must not be skipped.
+    const placeholder = n => n && n.nodeType === 1 && n.tagName === "BR" &&
+      !n.nextSibling && (n.classList.contains("ProseMirror-trailingBreak") ||
+      n.parentNode.childNodes.length === 1);
+    let [node, offset] = c;
+    if (node.nodeType === 3) {
+      if (offset !== node.length) return false;
+    } else if (node.nodeType === 1) {
+      if (offset !== node.childNodes.length && !placeholder(node.childNodes[offset])) return false;
+    } else return false;
+    while (node !== e) {
+      if (node.nextSibling && !placeholder(node.nextSibling)) return false;
+      node = node.parentNode;
+      if (!node) return false;
+    }
+    return true;
   }
   function eligible(e) {
     try { return !!e && atEnd(e) && project(e).length < MAX_DRAFT; } catch { return false; }
@@ -107,10 +110,16 @@
     const e = composer();
     const raw = event.clipboardData?.getData("text/plain");
     // Leave ordinary short pastes and non-text content entirely alone.
-    if (e !== target.editor || target.href !== location.href || !eligible(e) ||
-        project(e) !== target.initial || !sameCaret(target.caret, caret(e)) ||
-        typeof raw !== "string" || raw.length <= BOUND || event.clipboardData.files.length) {
+    if (typeof raw !== "string" || raw.length <= BOUND || event.clipboardData.files.length) {
       status("IBP not applied; ordinary paste.", true);
+      return;
+    }
+    // An explicitly armed long paste must fail closed if the target changed.
+    // Do not unexpectedly hand the long payload back to the attachment path.
+    if (e !== target.editor || target.href !== location.href || !eligible(e) ||
+        project(e) !== target.initial || !sameCaret(target.caret, caret(e))) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      status("Stopped: armed draft or caret changed. Clipboard unchanged.", true);
       return;
     }
     // Reject unsupported payloads before beginning; the clipboard remains intact.

@@ -27,7 +27,7 @@ jobs:
       - run: node --check firefox/ibp/content.js
       - run: node --test tests/ibp.test.cjs
   browser-fixture:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:

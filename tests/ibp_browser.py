@@ -104,6 +104,14 @@ def run(engine, executable=None):
                 results.append({"case":name,"status":"PASS","seconds":round(time.monotonic()-started,3)})
             except Exception as exc:
                 results.append({"case":name,"status":"FAIL","error":str(exc)[:400],"fixture":state()})
+        # An end-of-text position before an empty final paragraph is not draft end.
+        e=reset()
+        e.evaluate("e=>e.innerHTML='<p>first</p><p><br></p>'")
+        e.focus()
+        page.evaluate("""()=>{let e=document.querySelector('#prompt-textarea');let r=document.createRange();r.setStart(e.firstChild.firstChild,5);r.collapse(true);let s=getSelection();s.removeAllRanges();s.addRange(r);}""")
+        page.keyboard.press("Control+Alt+v")
+        page.wait_for_function("window.__ibpStatus.includes('Focus the end')",timeout=5000)
+        assert e.evaluate("e=>window.__project(e)")=="first\n"
         # Enter during a multi-chunk operation must cancel, not reach submit handler.
         reset();paste("q"*100000)
         page.wait_for_function("fixture.inputEvents>0",timeout=5000)
