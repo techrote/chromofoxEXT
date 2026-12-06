@@ -110,6 +110,21 @@ def run(engine):
             except Exception as exc:
                 try: _,_,detail=measure(expected)
                 except Exception: detail={}
+                try:
+                    detail["domShape"]=page.evaluate("""()=>{
+                      const e=document.querySelector('#prompt-textarea'),s=getSelection();
+                      let projection;
+                      try {projection={length:window.__project(e).length}} catch(err){projection={error:String(err)}}
+                      const nodes={}; for(const n of e.querySelectorAll('*')){
+                        const key=n.tagName+':'+n.className+':'+(n.getAttribute('contenteditable')||'');
+                        nodes[key]=(nodes[key]||0)+1;
+                      }
+                      const last=e.lastChild;
+                      return {projection,nodes,caret:s.anchorNode?.nodeName,offset:s.anchorOffset,
+                        lastChildren:[...(last?.childNodes||[])].slice(-8).map(n=>({tag:n.nodeName,
+                          cls:n.className||'',length:n.textContent.length,html:n.nodeType===1?n.outerHTML.slice(0,100):''}))};
+                    }""")
+                except Exception: pass
                 results.append({"case":name,"status":"FAIL","error":str(exc)[:350],**detail})
         reset()
         arm_and_paste("j"*100000)

@@ -176,6 +176,10 @@
     // Leave the paste handler before using an editing command (Firefox disallows nested commands).
     setTimeout(async () => {
       const started = performance.now();
+      // Use an explicit native line-break edit only in Gecko structured
+      // editors. No Enter key event, no application command or private API.
+      const lineSafe = e.isContentEditable && e.classList.contains("ProseMirror") &&
+        /Firefox\//.test(navigator.userAgent);
       const adapter = {
         valid() {
           return !op.cancelled && !document.hidden && document.hasFocus() && e.isConnected &&
@@ -192,7 +196,11 @@
           // Keep existing padding only during the native edit. Recompute
           // afterward from the actual native insertion caret.
           inserting = true;
-          try { ok = document.execCommand("insertText", false, chunk); }
+          try {
+            ok = lineSafe && chunk === "\n"
+              ? document.execCommand("insertLineBreak", false, null)
+              : document.execCommand("insertText", false, chunk);
+          }
           finally { inserting = false; }
           const insertionCaret = caret(e);
           nativePadding = null;
@@ -207,7 +215,7 @@
         settle() { return new Promise(resolve => setTimeout(resolve, DELAY_MS)); }
       };
       try {
-        const r = await deliver(raw, adapter, {initial:target.initial, progress(p) {
+        const r = await deliver(raw, adapter, {initial:target.initial, lineSafe, progress(p) {
           status(p.verified.toLocaleString() + " / " + p.total.toLocaleString() + " code units (" + p.chunksVerified + "/" + p.chunksTotal + "). Esc cancels.");
         }});
         if (r.ok) status("Verified " + r.total.toLocaleString() + " code units in " + ((performance.now()-started)/1000).toFixed(2) + " s. Inspect and submit manually.", true);

@@ -21,13 +21,32 @@ const IBPCore = (function createCore() {
     }
     return chunks;
   }
+  // Gecko structured editors can discard a terminal native BR when
+  // insertText ends in LF. Isolate the terminal run of each bounded
+  // insertion so the adapter can use a native line-break command instead.
+  // Cap individual line operations before any writes, never truncate.
+  function lineSafeSegment(text, bound = BOUND) {
+    const chunks = [];
+    let breaks = 0;
+    for (const chunk of segment(text, bound)) {
+      const tail = /\n+$/.exec(chunk);
+      if (!tail) { chunks.push(chunk); continue; }
+      if (tail.index) chunks.push(chunk.slice(0, tail.index));
+      breaks += tail[0].length;
+      if (breaks > 256) throw new RangeError("too-many-isolated-line-breaks");
+      for (let i = 0; i < tail[0].length; i++) chunks.push("\n");
+    }
+    return chunks;
+  }
   // Only the explicit browser newline normalization contract is permitted.
   // Verification compares the complete editor projection before and after every chunk.
-  async function deliver(raw, adapter, {bound = BOUND, initial = "", progress = () => {}} = {}) {
+  async function deliver(raw, adapter, {bound = BOUND, initial = "", lineSafe = false, progress = () => {}} = {}) {
     const text = normalize(raw);
     if (typeof initial !== "string" || !text || initial.length + text.length > MAX_DRAFT || text.includes("\0"))
       return {ok: false, verified: 0, total: text.length, reason: "unsupported-length-or-NUL"};
-    const chunks = segment(text, bound);
+    let chunks;
+    try { chunks = lineSafe ? lineSafeSegment(text, bound) : segment(text, bound); }
+    catch { return {ok:false, verified:0, total:text.length, reason:"unsupported-insertion-plan"}; }
     let expected = initial, count = 0;
     const result = (ok, reason) => ({ok, reason, verified: expected.length - initial.length, total: text.length, chunksVerified: count, chunksTotal: chunks.length});
     try {
@@ -95,6 +114,6 @@ const IBPCore = (function createCore() {
     }
     return normalize(line(root));
   }
-  return Object.freeze({BOUND, MAX_DRAFT, normalize, segment, deliver, project, terminalPadding});
+  return Object.freeze({BOUND, MAX_DRAFT, normalize, segment, lineSafeSegment, deliver, project, terminalPadding});
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = IBPCore;

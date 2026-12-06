@@ -74,3 +74,17 @@ test("terminal padding recognition requires the exact native end caret",()=>{
  p.nextSibling={nodeType:1};
  assert.equal(core.terminalPadding(root,p,2),null);
 });
+
+test("Gecko structured line plan isolates bounded terminal LF runs losslessly",()=>{
+ const raw="x".repeat(9998)+"\n"+"y".repeat(9998)+"\n"+"z".repeat(10000)+"\n\n\n";
+ const chunks=core.lineSafeSegment(raw);
+ assert.equal(chunks.join(""),raw);
+ assert(chunks.every(c=>c.length<=9999 && (c==="\n" || !c.endsWith("\n"))));
+ assert.equal(chunks.filter(c=>c==="\n").length,5);
+ assert.throws(()=>core.lineSafeSegment("\n".repeat(257)),/too-many-isolated-line-breaks/);
+});
+test("reject overlong isolated-line plan before any editor mutation",async()=>{
+ let called=0;
+ const r=await core.deliver("\n".repeat(257),{valid:()=>true,read:()=>"",insert(){called++;return true},settle:async()=>{}},{lineSafe:true});
+ assert.equal(r.ok,false);assert.equal(r.verified,0);assert.equal(called,0);
+});
