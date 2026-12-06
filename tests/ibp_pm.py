@@ -63,7 +63,7 @@ def run(engine):
             return m,f,{"modelLength":len(m["text"]),"expectedLength":len(expected),
               "jsonRoundTripLength":len(m["roundTrip"]),"changes":m["changes"],
               "transactions":m["transactions"],"blocks":m["blocks"],
-              "selectionAtEnd":m["selectionAtEnd"],"status":f["status"],
+              "selectionAtEnd":m["selectionAtEnd"],"ibpStatus":f["status"],
               "pastes":f["pastes"],"attachments":f["attachments"],"submits":f["submits"],
               "modelMatches":m["text"]==expected,"jsonMatches":m["roundTrip"]==expected}
         # Control: a real ordinary paste takes the fixture's ordinary path.
