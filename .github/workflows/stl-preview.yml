@@ -1,0 +1,26 @@
+name: STL preview tests
+on:
+  push:
+    paths:
+      - 'extensions/stl-preview/**'
+      - '.github/workflows/stl-preview.yml'
+  pull_request:
+    paths:
+      - 'extensions/stl-preview/**'
+      - '.github/workflows/stl-preview.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax and manifest checks
+        run: |
+          for file in extensions/stl-preview/*.js; do node --check "$file"; done
+          node -e 'JSON.parse(require("node:fs").readFileSync("extensions/stl-preview/manifest.json","utf8"))'
+      - name: Parser and navigation tests
+        run: node --test extensions/stl-preview/tests/*.test.cjs

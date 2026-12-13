@@ -1,0 +1,34 @@
+{
+  "manifest_version": 2,
+  "name": "chromofoxEXT STL Preview",
+  "version": "0.1.0",
+  "description": "Open linked STL models in a local interactive viewer.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "stl-preview@chromofoxext.local",
+      "strict_min_version": "115.0"
+    }
+  },
+  "permissions": [
+    "webRequest",
+    "webRequestBlocking",
+    "contextMenus",
+    "storage",
+    "downloads",
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "scripts": [
+      "navigation.js",
+      "background.js"
+    ],
+    "persistent": true
+  },
+  "browser_action": {
+    "default_title": "STL preview: toggle automatic preview"
+  },
+  "web_accessible_resources": [
+    "viewer.html"
+  ]
+}

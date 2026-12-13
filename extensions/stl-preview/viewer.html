@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STL Preview</title><link rel="stylesheet" href="viewer.css"></head>
+<body>
+<header>
+  <div class="identity"><strong id="filename">STL Preview</strong><span id="origin"></span></div>
+  <nav aria-label="Viewer controls">
+    <button id="fit" disabled>Fit</button><button id="reset" disabled>Reset view</button>
+    <button id="cancel">Cancel</button><button id="download" disabled>Download original</button>
+  </nav>
+</header>
+<main>
+  <canvas id="viewport" aria-label="Interactive STL model: drag to rotate, shift-drag to pan, scroll to zoom" tabindex="0"></canvas>
+  <div id="message" role="status" aria-live="polite">Opening preview…</div>
+</main>
+<footer><span id="stats">Waiting for model</span><span>Drag: orbit · Shift/right drag: pan · Wheel: zoom</span></footer>
+<script src="renderer.js"></script><script src="viewer.js"></script>
+</body></html>
